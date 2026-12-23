@@ -2,6 +2,7 @@ bin/
 obj/
 .vs/
 *.user
+*.miora
 testdata/
 selftest-result.txt
 .workbuddy/

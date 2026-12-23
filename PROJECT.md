@@ -57,7 +57,7 @@
 |---|---|---|
 | 本地仓库路径 | 文本框 + 目录浏览按钮 | 校验 `git rev-parse --show-toplevel`；显示规范化后的仓库根与校验状态 |
 | 分支 A / 分支 B | 下拉列表 | 本地分支 `refs/heads` + 远端跟踪分支 `refs/remotes`（过滤 `origin/HEAD` 等符号引用）；两个下拉可任意组合。**远端跟踪分支反映本地最近一次同步后的快照，工具不自动 `fetch`**，最新远端状态需用户自行同步后再查看 |
-| 提交基准点 X | 下拉列表 + 支持手动输入完整/短 hash | 列表显示 `短hash · 日期 · 作者 · 摘要`；标注 X 是否为 A/B 的共同祖先 |
+| 提交基准点 X（必选） | 紧凑摘要框 + 「选择…」按钮打开提交列表对话框；也可直接粘贴完整/短 hash | 对话框多列显示 `短 hash / 日期 / 作者 / 提交说明 / 标记`，支持关键字搜索与「仅看共同祖先」筛选；标记列区分「共同祖先 / 非祖先 / 合并提交」。选中后主窗显示独立确认条：完整 hash、日期时间、作者与邮箱、完整提交说明、是否为 A/B 共同祖先（非祖先黄色提示）。未选 X 时不允许生成清单 |
 | 作者 | 下拉列表 | `%an <%ae>` 去重；按 X 与 A/B 缩小范围；支持「全部作者」 |
 
 ### 4.2 核心输出
@@ -67,8 +67,7 @@
 1. 以 X 为共同基线，分别取作者 `u` 在 `X..A` 和 `X..B` 上的提交涉及的文件路径，求并集 `F = F_A ∪ F_B`。
 2. 对 `F` 中每个文件，结合 `git diff --name-status -M A B` 的结果，展示：
    - 文件路径
-   - A 侧状态（存在 / 不存在；相对 X 的新增或修改）
-   - B 侧状态（存在 / 不存在；相对 X 的新增或修改）
+   - A 侧状态 / B 侧状态（相对 X：`新增` / `修改` / `删除` / `重命名` / `与基准一致`；由 `diff --name-status -M X A` 与 `X B` 推导，一次取全，不逐文件调用 `cat-file -e`）
    - 两分支差异（一致 / 有差异 / 仅 A 有 / 仅 B 有）
    - 作者在该文件上的提交数（可选列，便于定位）
 
@@ -113,7 +112,8 @@ GitDiffInspect\
 │       │   ├── DiffParser.cs      unified diff 解析（hunk / 行号 / 增删统计 / 二进制）
 │       │   └── CompareService.cs  编排：加载元数据、生成文件清单、取单文件 diff
 │       └── Ui\
-│           ├── MainForm.cs        主窗体、顶栏控件、状态栏、后台任务编排
+│           ├── MainForm.cs        主窗体、顶栏控件、X 确认条、状态栏、后台任务编排
+│           ├── CommitPickerDialog.cs  提交基准点选择对话框（多列、搜索、共同祖先筛选）
 │           ├── FileListPanel.cs   文件清单表格、状态标记、双击事件
 │           └── DiffPanel.cs       自绘统一 diff 视图、搜索、折叠/折行
 ├── testdata\                      **本地样本目录（gitignore，不入库）**
@@ -146,18 +146,21 @@ GitDiffInspect\
 |---|---|
 | 仓库校验 | `git -C <repo> rev-parse --show-toplevel` |
 | 分支列表 | `git -C <repo> for-each-ref --format=%(refname:short)%09%(objectname:short) refs/heads refs/remotes`（过滤 `*/HEAD`） |
-| 作者列表 | `git -C <repo> log --format=%an%x09%ae <A> <B> --not <X>`（X 未选时为 `<A> <B>`），去重排序 |
-| 基准提交列表 | `git -C <repo> log --date=short --format=%h%x09%ad%x09%an%x09%s -n 500 <A> <B>` |
+| 作者列表 | `git -C <repo> log --format=%an%x09%ae <A> <B> --not <X>`（X 必选），去重排序 |
+| 基准提交列表 | `git -C <repo> log --date=short --format=%H%x1f%h%x1f%ad%x1f%an%x1f%ae%x1f%s%x1f%P -n 500 <A> <B>`；用 `%x1f` 分隔避免摘要含 Tab 错位，`%P` 父数 ≥2 判定 merge commit |
+| 共同祖先集合 | `git -C <repo> merge-base --all <A> <B>`；用于提交列表标记「共同祖先」 |
 | 祖先关系判定 | `git -C <repo> merge-base --is-ancestor <X> <A>` / `<B>`；退出码 0 = 是祖先 |
-| **作者改动文件并集** | `git -c core.quotepath=false -C <repo> log --format= --name-status -m --first-parent --author=^<Regex.Escape(%an)>$ <X>..<ref>`，对 A、B 各执行一次 |
+| **作者改动文件并集** | `git -c core.quotepath=false -C <repo> log --format= --name-status -m --first-parent --author=^<Regex.Escape(%an)> <<Regex.Escape(%ae)>>$ <X>..<ref>`，对 A、B 各执行一次；「全部作者」时不加 `--author` |
+| A/B 侧相对状态 | `git -c core.quotepath=false -C <repo> diff --name-status -M <X> <A>` 与 `<X> <B>`；一次取全，用于推导 A/B 侧状态 |
 | 两分支差异状态 | `git -c core.quotepath=false -C <repo> diff --name-status -M <A> <B>` |
-| 单侧存在性 | `git -C <repo> cat-file -e <ref>:<path>`（按需） |
+| 单侧存在性 | `git -C <repo> cat-file -e <ref>:<path>`（按需补充） |
 | **单文件差异** | `git -c core.quotepath=false -C <repo> diff --no-ext-diff --no-color -U3 <A> <B> -- <path>` |
 
 ### 6.3 解析规则与边界
 
+- 基准提交列表字段以 `%x1f`（0x1F）分隔，避免提交说明含 Tab 导致错位；`%P` 以空格分隔父 hash，父数 ≥2 判定为合并提交。
 - `--name-status` 输出：空行分隔提交，每行 `<status>\t<path>`；`Rxxx`/`Cxxx` 含两个路径（旧、新），取新路径并同时记录旧路径供追溯。
-- `--author` 是**正则匹配且默认区分大小写**，作者名必须 `Regex.Escape`；用 `^...$` 精确匹配 `%an`，避免同名子串误匹配。若后续需要按邮箱精确区分，可切换为 `--author=^<escaped-ae>$`。
+- `--author` 是**正则匹配且默认区分大小写**，匹配对象是完整的 `Name <email>` 作者行（`%an <%ae>`），**不是单独的 `%an`**。精确匹配写法为 `^<Regex.Escape(%an)> <<Regex.Escape(%ae)>>$`（含空格，整体由 `GitArgs.Quote` 加引号）；若需按姓名匹配并合并同名不同邮箱，可用前缀 `^<escaped-an> <`。
 - `log --name-status` 默认不输出 merge commit 的变更；加 `-m --first-parent` 使其包含相对第一父的差异——本项目目标场景正是 merge/rebase 混用，冲突解决结果落在 merge commit 中，不能遗漏。代价是同一改动可能被计入多次，清单按路径去重不受影响。
 - `X..<ref>` 的语义是「`<ref>` 上不可从 X 到达的提交」。若 X 不是 `<ref>` 的祖先，结果会包含分叉前的提交：UI 必须以黄色提示标注「X 不是 A/B 的共同祖先」，由用户决定是否更换基准点。
 - unified diff 解析需处理：`diff --git`、`---`/`+++`、`@@ -a[,b] +c[,d] @@`、行首 `+` / `-` / ` ` / `\ No newline at end of file`；二进制标记 `Binary files ... differ`。
@@ -177,6 +180,9 @@ GitDiffInspect\
 | D5 | 全程只读，不提供任何 git 写操作 | 增加一键合并/检出 | 核查工具必须无副作用，避免对已封版仓库造成二次破坏 |
 | D6 | 不做磁盘缓存 | 缓存历史与 diff 结果 | 避免敏感代码落盘；性能靠后台异步与按需加载已足够 |
 | D7 | diff 视图默认折行 | 默认横向滚动 | 满足 C9「页面不得出现横向滚动条」；长行场景可切换不折行（仅在内容区内水平滚动，不撑破窗体） |
+| D8 | X 必选，采用「摘要框 + 提交选择对话框 + 主窗确认条」 | 自动取 merge-base / 单选下拉框 | 分支间一旦发生合并，`merge-base` 会被推向其中一侧并吞掉合并前历史，偏离核查目标；下拉框单行塞不下多字段、无法检索、选后看不清完整节点信息 |
+| D9 | A/B 侧状态由 `diff --name-status -M X A/B` 一次推导 | 逐文件 `cat-file -e` | 一次取全避免 N 次进程调用，同时给出相对 X 的新增/修改/删除/重命名语义；`cat-file -e` 仅留作按需补充 |
+| D10 | UI 行高与按钮宽度按当前 DPI 动态计算，下拉框自绘 | 写死 32px 行高 / 固定按钮宽度 / 原生 `FlatStyle.Flat` ComboBox | WinForms 的 TextBox/ComboBox 原生最小高度随 DPI 增长，写死行高会导致控件溢出、遮挡按钮与标签；高 DPI 下写死按钮宽度会裁切文字；原生 Flat 下拉箭头边框过淡，视觉上退化为意义不明的「点」 |
 
 ---
 

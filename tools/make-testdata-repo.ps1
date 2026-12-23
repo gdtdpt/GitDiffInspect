@@ -60,7 +60,7 @@ $binB = [byte[]]@(0x00, 0x01, 0x02, 0x7F, 0xFF, 0xFE, 0x43, 0x44, 0x45)
 Commit 'Bob' 'bob@example.com' 'B2: 修改中文文件与二进制文件'
 
 # 合并提交（--no-ff，纳入 merge commit 变更）
-Invoke-Git @('merge', '-q', '--no-ff', 'branchA', '-m', 'Merge branchA into branchB')
+Invoke-Git @('-c', 'user.name=Bob', '-c', 'user.email=bob@example.com', 'merge', '-q', '--no-ff', 'branchA', '-m', 'Merge branchA into branchB')
 
 # 合并后两分支各自再改 file1，制造 A/B 差异
 Invoke-Git @('checkout', '-q', 'branchA')

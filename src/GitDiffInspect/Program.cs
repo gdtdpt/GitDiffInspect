@@ -29,7 +29,9 @@ namespace GitDiffInspect
                 if (mode == "--smoke")
                 {
                     string repo = args.Length > 1 ? args[1] : null;
-                    return RunSmoke(repo);
+                    string[] smokeArgs = new string[Math.Max(0, args.Length - 2)];
+                    Array.Copy(args, 2, smokeArgs, 0, smokeArgs.Length);
+                    return RunSmoke(repo, smokeArgs);
                 }
             }
 
@@ -37,11 +39,11 @@ namespace GitDiffInspect
             return 0;
         }
 
-        private static int RunSmoke(string repo)
+        private static int RunSmoke(string repo, string[] smokeArgs)
         {
             try
             {
-                using (var form = new MainForm(repo))
+                using (var form = new MainForm(repo, smokeArgs))
                 {
                     Application.Run(form);
                 }
