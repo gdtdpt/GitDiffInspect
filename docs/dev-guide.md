@@ -26,7 +26,7 @@ GitDiffInspect\
 ├── README.md                  仅面向使用者
 ├── SETUP.md                   开发环境搭建
 ├── docs\dev-guide.md          本文
-├── dist\GitDiffInspect.exe    交付产物，由 tools\build.ps1 生成
+├── dist\                      构建产物（gitignore，不入库）：GitDiffInspect.exe 与发布包 GitDiffInspect.zip
 ├── src\
 │   ├── GitDiffInspect.sln
 │   └── GitDiffInspect\
@@ -54,6 +54,7 @@ GitDiffInspect\
 ├── testdata\                   gitignore，不入库；由 tools\make-testdata-repo.ps1 生成
 └── tools\
     ├── build.ps1
+    ├── package.ps1
     ├── make-testdata-repo.ps1
     └── check-dev-env.ps1
 ```
@@ -71,6 +72,15 @@ GitDiffInspect\
 ```
 
 `build.ps1` 职责：vswhere 定位 VS2022 MSBuild → 编译 `src\GitDiffInspect.sln`（Release x64）→ 拷贝单 exe 到 `dist\GitDiffInspect.exe`。
+
+### 打包发布物
+
+```powershell
+.\tools\package.ps1                 # 产出 dist\GitDiffInspect.zip（内容仅单 exe）
+.\tools\package.ps1 -Version 1.0.0  # 产出 dist\GitDiffInspect-1.0.0.zip
+```
+
+发布物统一为 `dist\GitDiffInspect.zip`（内含单 exe）；`dist\` 整体 gitignore 不入库。release 仍须等用户明确说「可以发布」才进行。
 
 脚本硬性写法（用户级约定）：
 - 存为 **UTF-8 with BOM**，首行 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`。
