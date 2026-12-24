@@ -13,6 +13,8 @@ namespace GitDiffInspect.Ui
     {
         private readonly RoundedTextBox repoBox = UiTheme.CreateTextBox();
         private readonly Button browseBtn = UiTheme.CreateButton("浏览…", false, 76);
+        private readonly Button recentBtn = UiTheme.CreateButton("最近", false, 64);
+        private readonly ContextMenuStrip recentMenu = new ContextMenuStrip();
         private readonly Label repoStatusLabel = UiTheme.CreateStatusLabel();
         private readonly ToolTip repoStatusTip = new ToolTip();
 
@@ -29,6 +31,9 @@ namespace GitDiffInspect.Ui
         private readonly Label xConfirmLabel = UiTheme.CreateStatusLabel();
 
         private readonly DataGridView fileGrid = new DataGridView();
+        private readonly ComboBox diffFilterCombo = UiTheme.CreateComboBox();
+        private readonly Label filterCountLabel = UiTheme.CreateStatusLabel();
+        private List<FileItem> _allFiles = new List<FileItem>();
         private readonly StatusStrip statusStrip = new StatusStrip();
         private readonly ToolStripStatusLabel gitStatusLabel = new ToolStripStatusLabel();
         private readonly ToolStripStatusLabel taskStatusLabel = new ToolStripStatusLabel();
@@ -45,10 +50,13 @@ namespace GitDiffInspect.Ui
         private bool _updatingX;
         private bool _suppressBranchEvents;
         private string _repoRoot;
+        private readonly bool _isSmoke;
+        private List<string> _recentRepos = new List<string>();
 
         public MainForm(string initialRepo = null, string[] smokeArgs = null)
         {
             _smokeArgs = smokeArgs;
+            _isSmoke = smokeArgs != null;
             Text = "GitDiffInspect — Git 分支差异核查";
             StartPosition = FormStartPosition.CenterScreen;
             // 窗体为 DPI-aware 且未启用自动缩放，Size 即物理像素；
@@ -61,6 +69,7 @@ namespace GitDiffInspect.Ui
 
             BuildUi();
             DetectGit();
+            if (!_isSmoke) RestoreWindowSettings();
 
             if (!string.IsNullOrEmpty(initialRepo))
             {
@@ -89,6 +98,15 @@ namespace GitDiffInspect.Ui
                 _repoDebounce.Start();
             };
             browseBtn.Click += BrowseBtn_Click;
+            recentBtn.Click += delegate
+            {
+                if (_recentRepos.Count == 0)
+                {
+                    taskStatusLabel.Text = "暂无最近打开的仓库";
+                    return;
+                }
+                recentMenu.Show(recentBtn, new Point(0, recentBtn.Height));
+            };
             branchACombo.SelectedIndexChanged += delegate { if (!_suppressBranchEvents) OnBranchesChanged(); };
             branchBCombo.SelectedIndexChanged += delegate { if (!_suppressBranchEvents) OnBranchesChanged(); };
             pickXBtn.Click += PickXBtn_Click;
@@ -121,9 +139,10 @@ namespace GitDiffInspect.Ui
             card.RowStyles.Add(new RowStyle(SizeType.Absolute, buttonRowHeight));
 
             // 行 1：仓库路径
-            var repoRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) };
+            var repoRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(0) };
             repoRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             repoRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            repoRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             repoRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             repoRow.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight));
             // 水平表单的行内标签：与同行输入框/按钮文字垂直居中（antd 水平表单规范）
@@ -134,7 +153,9 @@ namespace GitDiffInspect.Ui
             repoBox.Dock = DockStyle.Fill;
             repoBox.Margin = new Padding(UiTheme.Space, 0, UiTheme.Space, 0);
             repoRow.Controls.Add(repoBox, 1, 0);
-            repoRow.Controls.Add(browseBtn, 2, 0);
+            recentBtn.Margin = new Padding(0, 0, UiTheme.Space, 0);
+            repoRow.Controls.Add(recentBtn, 2, 0);
+            repoRow.Controls.Add(browseBtn, 3, 0);
             card.Controls.Add(repoRow, 0, 0);
 
             // 行 2：分支 A / 分支 B（标签在上，控件在下）
@@ -233,7 +254,45 @@ namespace GitDiffInspect.Ui
             fileGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "BState", HeaderText = "B 侧", FillWeight = 16 });
             fileGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "DiffState", HeaderText = "两分支差异", FillWeight = 18 });
             fileGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "CommitCount", HeaderText = "提交数", FillWeight = 14 });
+
+            // 筛选条：差异类型下拉 + 计数标签（M4）
+            var filterRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                ColumnCount = 3,
+                RowCount = 1,
+                Height = UiTheme.ControlHeight,
+                Margin = new Padding(0),
+                Padding = new Padding(0),
+                BackColor = UiTheme.Surface
+            };
+            filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            filterRow.RowStyles.Add(new RowStyle(SizeType.Absolute, UiTheme.ControlHeight));
+            Label filterCaption = UiTheme.CreateFieldLabel("差异类型");
+            filterCaption.Anchor = AnchorStyles.Left;
+            filterCaption.Margin = new Padding(0, 0, UiTheme.Space, 0);
+            filterRow.Controls.Add(filterCaption, 0, 0);
+            diffFilterCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+            diffFilterCombo.Width = UiTheme.Scale(140);
+            diffFilterCombo.Margin = new Padding(0);
+            diffFilterCombo.Items.Add(FileListFilter.All);
+            diffFilterCombo.Items.Add("一致");
+            diffFilterCombo.Items.Add("有差异");
+            diffFilterCombo.Items.Add("仅 A 有");
+            diffFilterCombo.Items.Add("仅 B 有");
+            diffFilterCombo.SelectedIndex = 0;
+            filterRow.Controls.Add(diffFilterCombo, 1, 0);
+            filterCountLabel.Anchor = AnchorStyles.Left;
+            filterCountLabel.Margin = new Padding(UiTheme.Space, 0, 0, 0);
+            filterCountLabel.ForeColor = UiTheme.TextMuted;
+            filterRow.Controls.Add(filterCountLabel, 2, 0);
+            // 先设置初始选中项，再挂事件，避免构造期触发
+            diffFilterCombo.SelectedIndexChanged += delegate { ApplyFileFilter(); };
+
             panel.Controls.Add(fileGrid);
+            panel.Controls.Add(filterRow);
             return panel;
         }
 
@@ -410,8 +469,96 @@ namespace GitDiffInspect.Ui
             {
                 FillBranchCombos();
                 taskStatusLabel.Text = "已加载 " + _branches.Count + " 个分支";
+                if (!_isSmoke) RememberRecentRepo(root);
                 OnBranchesChanged();
             });
+        }
+
+        /// <summary>仓库校验通过后记入最近仓库并刷新「最近」菜单。</summary>
+        private void RememberRecentRepo(string root)
+        {
+            try
+            {
+                string normalized = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
+                var s = new AppSettings();
+                foreach (string r in _recentRepos) s.AddRecentRepo(r);
+                if (s.AddRecentRepo(normalized))
+                {
+                    _recentRepos = s.RecentRepos;
+                    RebuildRecentMenu();
+                }
+            }
+            catch { }
+        }
+
+        private void RebuildRecentMenu()
+        {
+            recentMenu.Items.Clear();
+            for (int i = 0; i < _recentRepos.Count; i++)
+            {
+                string path = _recentRepos[i];
+                var item = new ToolStripMenuItem(Path.GetFileName(path) + "　" + path)
+                {
+                    // 完整路径放 Tooltip 与 Tag，菜单项文字以仓库名开头便于辨认
+                    ToolTipText = path
+                };
+                item.Click += delegate
+                {
+                    _updatingX = true;
+                    repoBox.Text = path;
+                    _updatingX = false;
+                    OnRepoChanged();
+                };
+                recentMenu.Items.Add(item);
+            }
+        }
+
+        /// <summary>启动时恢复窗口尺寸、清单列宽比例与最近仓库菜单（M4）。失败静默用默认。</summary>
+        private void RestoreWindowSettings()
+        {
+            try
+            {
+                AppSettings s = AppSettings.Load();
+                _recentRepos = s.RecentRepos;
+                RebuildRecentMenu();
+                if (s.WindowWidth >= MinimumSize.Width && s.WindowHeight >= MinimumSize.Height)
+                {
+                    Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+                    Size = new Size(
+                        Math.Min(s.WindowWidth, wa.Width),
+                        Math.Min(s.WindowHeight, wa.Height));
+                }
+                if (s.ColumnFillWeights != null && s.ColumnFillWeights.Length == fileGrid.Columns.Count)
+                {
+                    for (int i = 0; i < s.ColumnFillWeights.Length; i++)
+                        if (s.ColumnFillWeights[i] > 0)
+                            fileGrid.Columns[i].FillWeight = (float)s.ColumnFillWeights[i];
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>关闭时保存窗口尺寸、列宽比例与最近仓库（M4）。smoke 模式不保存。</summary>
+        private void SaveWindowSettings()
+        {
+            try
+            {
+                var s = new AppSettings();
+                foreach (string r in _recentRepos) s.AddRecentRepo(r);
+                s.WindowWidth = Size.Width;
+                s.WindowHeight = Size.Height;
+                var weights = new double[fileGrid.Columns.Count];
+                for (int i = 0; i < weights.Length; i++) weights[i] = fileGrid.Columns[i].FillWeight;
+                s.ColumnFillWeights = weights;
+                s.Save();
+            }
+            catch { }
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            if (!_isSmoke) SaveWindowSettings();
         }
 
         private void FillBranchCombos()
@@ -593,11 +740,19 @@ namespace GitDiffInspect.Ui
 
         private void FillFileGrid(CompareResult result)
         {
+            _allFiles = result == null ? new List<FileItem>() : new List<FileItem>(result.Files);
+            ApplyFileFilter();
+        }
+
+        /// <summary>按「差异类型」筛选重建清单行（M4），并显示计数。</summary>
+        private void ApplyFileFilter()
+        {
+            string filter = diffFilterCombo.SelectedItem as string ?? FileListFilter.All;
+            List<FileItem> shown = FileListFilter.Apply(_allFiles, filter);
             fileGrid.Rows.Clear();
-            if (result == null) return;
-            for (int i = 0; i < result.Files.Count; i++)
+            for (int i = 0; i < shown.Count; i++)
             {
-                FileItem f = result.Files[i];
+                FileItem f = shown[i];
                 int row = fileGrid.Rows.Add(f.Path, f.AState, f.BState, f.DiffState, f.CommitCount.ToString());
                 DataGridViewCell diffCell = fileGrid.Rows[row].Cells["DiffState"];
                 if (f.DiffState == "一致")
@@ -605,6 +760,9 @@ namespace GitDiffInspect.Ui
                 else if (f.DiffState == "有差异")
                     diffCell.Style.BackColor = UiTheme.WarningBg;
             }
+            filterCountLabel.Text = shown.Count == _allFiles.Count
+                ? shown.Count + " 个文件"
+                : shown.Count + " / " + _allFiles.Count + " 个文件";
         }
 
         /// <summary>双击清单行 → 打开该文件 A/B 两分支互比的差异视图（按需加载，仅双击时调 git）。</summary>
@@ -682,6 +840,13 @@ namespace GitDiffInspect.Ui
                 FillFileGrid(result);
                 statsLabel.Text = result.Files.Count + " 个文件 · 样本模式";
                 taskStatusLabel.Text = "就绪";
+                // 第 8 参：预设差异类型筛选（截图确定化）
+                if (_smokeArgs.Length >= 8)
+                {
+                    for (int i = 0; i < diffFilterCombo.Items.Count; i++)
+                        if (string.Equals((string)diffFilterCombo.Items[i], _smokeArgs[7], StringComparison.Ordinal))
+                            diffFilterCombo.SelectedIndex = i;
+                }
                 if (_smokeArgs.Length >= 5)
                 {
                     // 第 5 参：直接打开该文件的差异视图；第 6 参 "split"：左右对比模式；

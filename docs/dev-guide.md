@@ -116,6 +116,8 @@ GitDiffInspect\
 .\dist\GitDiffInspect.exe --smoke ".\testdata\sample-repo" branchA branchB d3e60be Alice "file1.txt"
 # 可选第 6 参 "split"：差异视图以左右对比模式打开；第 7 参：预设搜索词并触发高亮
 .\dist\GitDiffInspect.exe --smoke ".\testdata\sample-repo" branchA branchB d3e60be Alice "file1.txt" split "f1"
+# 第 8 参：预设清单「差异类型」筛选（需用占位值补齐第 5-7 参），M4 截图用
+.\dist\GitDiffInspect.exe --smoke ".\testdata\sample-repo" branchA branchB d3e60be Alice none none "仅 B 有"
 ```
 
 用 `PrintWindow` 只截主窗那一张图，人工/自动检查布局：无横向滚动条、控件不重叠、中文不乱码、文件清单与差异视图正常渲染。WinForms 构造期异常会绕过 `ThreadException` 静默退出（退出码 `0xE0434352`），自测照不到，**这一步不能省**。
@@ -169,7 +171,7 @@ GitDiffInspect\
 | M1 | 分支/作者/基准提交加载、X 选择对话框与确认条、作者改动文件并集与状态标记 | 已完成 |
 | M2 | `DiffParser`、自绘 `DiffPanel`、文件清单双击联动、搜索与差异跳转、统一/左右对比双模式（`SegmentedControl` 切换、配对模型 `BuildPairs`、A/B 列头、共享横向滚动） | 已完成 |
 | M3 | 边界回归（A 侧删除文件配对、仅 mode change 空内容安全）、只读性断言（V9：status/refs/stash 快照比对）、大 diff 解析性能门禁（2 万行 < 2s）、`DiffPanel` 字符宽度缓存（折行测宽免重复 GDI 调用）、单侧缺失与二进制文件左右模式冒烟截图 | 已完成 |
-| M4（可选） | 最近使用仓库、窗口尺寸/列宽持久化、按差异类型筛选 | 未排期 |
+| M4 | 最近使用仓库（「最近」按钮 + `%APPDATA%` 设置文件）、窗口尺寸/清单列宽比例持久化（`FillWeight`，含屏幕 clamp）、清单按差异类型筛选（`Core/FileListFilter`）、`AppSettings` 读写往返与容错断言 | 已完成 |
 
 每个里程碑完成后立即更新本表状态，并走 §4 三步验证。
 

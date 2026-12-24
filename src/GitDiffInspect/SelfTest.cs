@@ -31,6 +31,7 @@ namespace GitDiffInspect
             TestM1Features();
             TestM2Diff();
             TestM3Edge();
+            TestM4Settings();
 
             Log.AppendLine();
             Log.AppendLine(string.Format("结果：通过 {0}，失败 {1}", _passed, _failed));
@@ -421,6 +422,73 @@ namespace GitDiffInspect
             Check("M3 性能: 大 diff 增删计数正确",
                 bigDoc.Added == 20 && bigDoc.Deleted == 20 &&
                 bigPairs.FindAll(p => p.Kind == DiffPairKind.Modified).Count == 20);
+        }
+
+        /// <summary>M4：AppSettings 读写往返、最近仓库去重/上限、清单筛选逻辑。</summary>
+        private static void TestM4Settings()
+        {
+            string tempFile = Path.Combine(Path.GetTempPath(), "gdi-selftest-" + Guid.NewGuid().ToString("N") + ".ini");
+            try
+            {
+                // MRU：去重、最新在前、上限 5、忽略尾部分隔符差异
+                var s1 = new AppSettings(tempFile);
+                s1.AddRecentRepo(@"C:\repos\alpha");
+                s1.AddRecentRepo(@"C:\repos\beta\");
+                s1.AddRecentRepo(@"C:\repos\alpha");
+                Check("M4 MRU: 去重且最新在前",
+                    s1.RecentRepos.Count == 2 && s1.RecentRepos[0] == @"C:\repos\alpha" &&
+                    s1.RecentRepos[1] == @"C:\repos\beta");
+                for (int i = 0; i < 7; i++) s1.AddRecentRepo(@"C:\repos\n" + i);
+                Check("M4 MRU: 上限 5 且最旧被挤出",
+                    s1.RecentRepos.Count == AppSettings.MaxRecentRepos &&
+                    s1.RecentRepos[0] == @"C:\repos\n6" &&
+                    !s1.RecentRepos.Contains(@"C:\repos\n0"));
+                Check("M4 MRU: 空/空白路径拒绝", !s1.AddRecentRepo("  ") && !s1.AddRecentRepo(""));
+
+                // 写读往返：中文路径、空格、反斜杠、列宽比例
+                s1.WindowWidth = 2360;
+                s1.WindowHeight = 1520;
+                s1.ColumnFillWeights = new double[] { 36.5, 16, 16, 18.25, 14 };
+                string cnRepo = @"D:\测试 仓库\my repo";
+                s1.AddRecentRepo(cnRepo);
+                Check("M4 保存: Save 成功", s1.Save());
+
+                AppSettings s2 = AppSettings.Load(tempFile);
+                Check("M4 往返: 窗口尺寸", s2.WindowWidth == 2360 && s2.WindowHeight == 1520);
+                Check("M4 往返: 中文仓库路径最新在前",
+                    s2.RecentRepos.Count > 0 && s2.RecentRepos[0] == cnRepo);
+                Check("M4 往返: 列宽比例 5 列",
+                    s2.ColumnFillWeights.Length == 5 && s2.ColumnFillWeights[0] == 36.5 &&
+                    s2.ColumnFillWeights[4] == 14);
+
+                // 损坏容错：乱内容文件应返回默认值而非抛异常
+                File.WriteAllText(tempFile, "garbage line without equals\nrecent=\nwindowWidth=abc\n", Encoding.UTF8);
+                AppSettings s3 = AppSettings.Load(tempFile);
+                Check("M4 容错: 损坏文件不抛异常", s3.WindowWidth == 0 && s3.RecentRepos.Count == 0 &&
+                    s3.ColumnFillWeights.Length == 0);
+                Check("M4 容错: 不存在的文件返回默认", AppSettings.Load(tempFile + ".missing").WindowWidth == 0);
+            }
+            finally
+            {
+                try { File.Delete(tempFile); } catch { }
+            }
+
+            // 清单筛选逻辑
+            var files = new List<FileItem>
+            {
+                new FileItem { Path = "same.txt", DiffState = "一致" },
+                new FileItem { Path = "changed.txt", DiffState = "有差异" },
+                new FileItem { Path = "onlyA.txt", DiffState = "仅 A 有" },
+                new FileItem { Path = "onlyB.txt", DiffState = "仅 B 有" },
+                new FileItem { Path = "changed2.txt", DiffState = "有差异" }
+            };
+            Check("M4 筛选: 全部=原样", FileListFilter.Apply(files, "全部").Count == 5);
+            Check("M4 筛选: 有差异=2", FileListFilter.Apply(files, "有差异").Count == 2);
+            Check("M4 筛选: 仅 A 有=1 且路径正确",
+                FileListFilter.Apply(files, "仅 A 有").Count == 1 &&
+                FileListFilter.Apply(files, "仅 A 有")[0].Path == "onlyA.txt");
+            Check("M4 筛选: null 输入安全", FileListFilter.Apply(null, "一致").Count == 0);
+            Check("M4 筛选: 未知类型=空", FileListFilter.Apply(files, "不存在").Count == 0);
         }
 
         /// <summary>仓库只读性快照：status --porcelain + 全部 ref 的哈希与名称。</summary>

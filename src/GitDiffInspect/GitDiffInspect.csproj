@@ -49,6 +49,8 @@
     <Compile Include="Core\GitRunner.cs" />
     <Compile Include="Core\Models.cs" />
     <Compile Include="Core\CompareService.cs" />
+    <Compile Include="Core\AppSettings.cs" />
+    <Compile Include="Core\FileListFilter.cs" />
     <Compile Include="Ui\MainForm.cs" />
     <Compile Include="Ui\CommitPickerDialog.cs" />
     <Compile Include="Ui\DiffPanel.cs" />
