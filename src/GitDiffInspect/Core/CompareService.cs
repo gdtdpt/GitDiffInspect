@@ -275,5 +275,13 @@ namespace GitDiffInspect.Core
             for (int i = 0; i < lines.Length; i++)
                 yield return lines[i];
         }
+
+        /// <summary>取单文件 A/B 两分支互比的 unified diff（PROJECT.md §4.1：git diff -U3 A B -- path）。</summary>
+        public static DiffDocument LoadFileDiff(string repo, string a, string b, string path, CancellationToken ct)
+        {
+            string args = "diff --no-ext-diff --no-color -U3 " + Q(a) + " " + Q(b) + " -- " + Q(path);
+            GitResult r = RunChecked(repo, args, ct);
+            return DiffParser.Parse(r.StandardOutput);
+        }
     }
 }

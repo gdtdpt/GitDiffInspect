@@ -70,6 +70,11 @@ namespace GitDiffInspect.Ui
                 return Math.Max(px, (int)Math.Round(px * g.DpiX / 96F));
         }
 
+        public static Size ScaleSize(int width, int height)
+        {
+            return new Size(Scale(width), Scale(height));
+        }
+
         /// <summary>构造圆角矩形路径。</summary>
         public static GraphicsPath RoundRect(Rectangle r, int radius)
         {

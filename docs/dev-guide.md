@@ -49,8 +49,8 @@ GitDiffInspect\
 │           ├── UiCheckBox.cs              自绘复选框（16px 方框、4px 圆角、选中主色底白勾、8px 文字间距）
 │           ├── RoundedTextBox.cs          圆角输入框（无边框 TextBox 内嵌自绘面板，聚焦主色描边）
 │           ├── RoundedPanel.cs            圆角提示条（确认条用，背景 + 可选边框）
-│           ├── FileListPanel.cs
-│           └── DiffPanel.cs
+│           ├── DiffPanel.cs               自绘统一 diff 视图（行号/着色/折行/搜索高亮/hunk 跳转）
+│           └── DiffViewForm.cs            差异视图窗口（信息条：路径、+N −M、搜索、上一处/下一处）
 ├── testdata\                   gitignore，不入库；由 tools\make-testdata-repo.ps1 生成
 └── tools\
     ├── build.ps1
@@ -112,6 +112,10 @@ GitDiffInspect\
 .\dist\GitDiffInspect.exe --smoke ".\testdata\sample-repo"
 # 可选：附带 分支A 分支B 基准X [作者] 同步加载清单，用于原型截图
 .\dist\GitDiffInspect.exe --smoke ".\testdata\sample-repo" branchA branchB d3e60be Alice
+# 可选第 5 参：加载清单后直接打开该文件的差异视图（M2 原型截图用）
+.\dist\GitDiffInspect.exe --smoke ".\testdata\sample-repo" branchA branchB d3e60be Alice "file1.txt"
+# 可选第 6 参 "split"：差异视图以左右对比模式打开；第 7 参：预设搜索词并触发高亮
+.\dist\GitDiffInspect.exe --smoke ".\testdata\sample-repo" branchA branchB d3e60be Alice "file1.txt" split "f1"
 ```
 
 用 `PrintWindow` 只截主窗那一张图，人工/自动检查布局：无横向滚动条、控件不重叠、中文不乱码、文件清单与差异视图正常渲染。WinForms 构造期异常会绕过 `ThreadException` 静默退出（退出码 `0xE0434352`），自测照不到，**这一步不能省**。
@@ -153,6 +157,7 @@ GitDiffInspect\
    - 自绘控件必须 `OnPaintBackground` 置空并在 `OnPaint` 开头先填 `Parent.BackColor`，否则圆角外四角会露出原生背景直角/残影。**不要给自绘控件赋 `BackColor = Color.Transparent`**：该属性要求在 SetStyle 里声明 `SupportsTransparentBackColor` 且声明顺序先于赋值，否则运行时抛「控件不支持透明的背景色」。
    - 原生 ComboBox 高度 = `ItemHeight` + 边框开销（200% DPI 下开销 6px），`UiTheme.ComboBoxItemHeight` 通过临时实例动态测量开销后回推，保证实际高度与 `ControlHeight` 严格一致；写大会溢出行高压住下一行标签。
    - 每个窗口/对话框改完布局后必须走 `--smoke` + 单窗截图闭环，检查标签、按钮文字、表格列是否被裁切或相互遮挡；`DataGridView` 列宽必须在当前 DPI + 单元格 Padding 下实测留量。
+   - **DiffPanel 双模式**：统一模式折行（无横向滚动），左右对比模式**不折行**——`TextRenderer.DrawText` 传窄矩形会自动折行叠到下一行，长文本必须 `SingleLine | NoClipping` + 放宽矩形，裁剪交给 `Graphics.SetClip(单元格)`；行号/标记列随栏固定，仅文本随共享横向偏移滚动；列头与中缝后画以盖住滚过的内容。两种模式共享 `DiffParser.BuildPairs` 配对模型，模式切换经 `SetMode` 重建布局并保持行位置。
 
 ---
 
@@ -162,7 +167,7 @@ GitDiffInspect\
 |---|---|---|
 | M0 | 主窗体骨架、`GitArgs` / `GitRunner`、仓库校验、git 探测、项目文件与构建脚本 | 已完成 |
 | M1 | 分支/作者/基准提交加载、X 选择对话框与确认条、作者改动文件并集与状态标记 | 已完成 |
-| M2 | `DiffParser`、自绘 `DiffPanel`、文件清单双击联动、搜索与差异跳转 | 下一步 |
+| M2 | `DiffParser`、自绘 `DiffPanel`、文件清单双击联动、搜索与差异跳转、统一/左右对比双模式（`SegmentedControl` 切换、配对模型 `BuildPairs`、A/B 列头、共享横向滚动） | **原型已完成，待真机验收**（统一视图：testdata\m2-diff-search-v2.png；左右对比：testdata\m2-split-view-v2.png、testdata\m2-split-search.png） |
 | M3 | 异步取消、边界情况、中文/空格/二进制/单侧缺失回归、`--selftest` + UI 冒烟验收 | 待开始 |
 | M4（可选） | 最近使用仓库、窗口尺寸/列宽持久化、按差异类型筛选 | 未排期 |
 

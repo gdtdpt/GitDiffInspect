@@ -44,12 +44,16 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="SelfTest.cs" />
+    <Compile Include="Core\DiffParser.cs" />
     <Compile Include="Core\GitArgs.cs" />
     <Compile Include="Core\GitRunner.cs" />
     <Compile Include="Core\Models.cs" />
     <Compile Include="Core\CompareService.cs" />
     <Compile Include="Ui\MainForm.cs" />
     <Compile Include="Ui\CommitPickerDialog.cs" />
+    <Compile Include="Ui\DiffPanel.cs" />
+    <Compile Include="Ui\DiffViewForm.cs" />
+    <Compile Include="Ui\SegmentedControl.cs" />
     <Compile Include="Ui\UiTheme.cs" />
     <Compile Include="Ui\UiComboBox.cs" />
     <Compile Include="Ui\UiButton.cs" />

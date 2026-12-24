@@ -227,6 +227,7 @@ namespace GitDiffInspect.Ui
             };
             UiTheme.StyleGrid(fileGrid);
             fileGrid.Dock = DockStyle.Fill;
+            fileGrid.CellDoubleClick += FileGrid_CellDoubleClick;
             fileGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Path", HeaderText = "文件路径", FillWeight = 36 });
             fileGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "AState", HeaderText = "A 侧", FillWeight = 16 });
             fileGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "BState", HeaderText = "B 侧", FillWeight = 16 });
@@ -606,6 +607,47 @@ namespace GitDiffInspect.Ui
             }
         }
 
+        /// <summary>双击清单行 → 打开该文件 A/B 两分支互比的差异视图（按需加载，仅双击时调 git）。</summary>
+        private void OpenDiff(string path, bool splitMode = false, string searchTerm = null)
+        {
+            if (string.IsNullOrEmpty(_repoRoot) || string.IsNullOrEmpty(path)) return;
+            string a = SelectedBranch(branchACombo);
+            string b = SelectedBranch(branchBCombo);
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b) || _selectedX == null)
+            {
+                taskStatusLabel.Text = "请先选择分支 A、分支 B 和基准点 X";
+                return;
+            }
+            taskStatusLabel.Text = "正在读取差异：" + path + "…";
+            DiffDocument doc = null;
+            Exception error = null;
+            RunBackground(ct =>
+            {
+                try { doc = CompareService.LoadFileDiff(_repoRoot, a, b, path, ct); }
+                catch (Exception ex) { error = ex; }
+            }, () =>
+            {
+                if (IsDisposed) return;
+                if (error != null)
+                {
+                    taskStatusLabel.Text = "打开差异失败：" + error.Message;
+                    return;
+                }
+                taskStatusLabel.Text = "就绪";
+                var view = new DiffViewForm(_repoRoot, a, b, path, doc);
+                if (splitMode) view.SetViewMode(DiffViewMode.Split);
+                if (!string.IsNullOrEmpty(searchTerm)) view.SetSearchText(searchTerm);
+                view.Show(this);
+            });
+        }
+
+        private void FileGrid_CellDoubleClick(object sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
+            object value = fileGrid.Rows[e.RowIndex].Cells["Path"].Value;
+            if (value != null) OpenDiff(value.ToString());
+        }
+
         /// <summary>--smoke 模式同步完成选仓库/分支/X/作者/清单，保证截图稳定确定。</summary>
         private void ApplySmokeSelection()
         {
@@ -640,6 +682,14 @@ namespace GitDiffInspect.Ui
                 FillFileGrid(result);
                 statsLabel.Text = result.Files.Count + " 个文件 · 样本模式";
                 taskStatusLabel.Text = "就绪";
+                if (_smokeArgs.Length >= 5)
+                {
+                    // 第 5 参：直接打开该文件的差异视图；第 6 参 "split"：左右对比模式；
+                    // 第 7 参：预设搜索词（搜索框注入并触发高亮，截图确定化）
+                    bool split = _smokeArgs.Length >= 6 && _smokeArgs[5] == "split";
+                    string term = _smokeArgs.Length >= 7 ? _smokeArgs[6] : null;
+                    OpenDiff(_smokeArgs[4], split, term);
+                }
             }
             catch (Exception ex)
             {

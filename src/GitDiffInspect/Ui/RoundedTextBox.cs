@@ -75,6 +75,35 @@ namespace GitDiffInspect.Ui
             }
         }
 
+        private string _placeholder = string.Empty;
+
+        /// <summary>占位提示（.NET 4.6.2 无 PlaceholderText，走 EM_SETCUEBANNER）。</summary>
+        public string Placeholder
+        {
+            get { return _placeholder; }
+            set
+            {
+                _placeholder = value ?? string.Empty;
+                if (IsHandleCreated)
+                    SetCueBanner(_placeholder);
+            }
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern bool SendMessage(IntPtr hWnd, int msg, bool wParam, string lParam);
+
+        private void SetCueBanner(string text)
+        {
+            SendMessage(_inner.Handle, 0x1501, true, text); // EM_SETCUEBANNER
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (_placeholder.Length > 0)
+                SetCueBanner(_placeholder);
+        }
+
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             // 由 OnPaint 统一绘制父背景与圆角主体，避免原生背景露出直角

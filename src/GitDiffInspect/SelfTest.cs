@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -28,6 +29,7 @@ namespace GitDiffInspect
             TestGitRunner();
             TestRepositoryValidation();
             TestM1Features();
+            TestM2Diff();
 
             Log.AppendLine();
             Log.AppendLine(string.Format("结果：通过 {0}，失败 {1}", _passed, _failed));
@@ -242,6 +244,96 @@ namespace GitDiffInspect
         private static AuthorItem AliceAuthor()
         {
             return new AuthorItem { Name = "Alice", Email = "alice@example.com" };
+        }
+
+        private static void TestM2Diff()
+        {
+            // 纯解析单测：构造 unified diff 文本
+            string sample =
+                "diff --git a/t.txt b/t.txt\n" +
+                "new file mode 100644\n" +
+                "index 111..222 100644\n" +
+                "--- a/t.txt\n" +
+                "+++ b/t.txt\n" +
+                "@@ -1,4 +1,4 @@\n" +
+                " keep1\n" +
+                "-old2\n" +
+                "+new2\n" +
+                " keep3\n" +
+                "-old4\n" +
+                "\\ No newline at end of file\n";
+            DiffDocument d = DiffParser.Parse(sample);
+            Check("DiffParser: 增删计数", d.Added == 1 && d.Deleted == 2, "+" + d.Added + " -" + d.Deleted);
+            Check("DiffParser: hunk 行号跟踪", d.Lines.Exists(l => l.Kind == DiffLineKind.Del && l.OldNo == 2 && l.NewNo == 0) &&
+                d.Lines.Exists(l => l.Kind == DiffLineKind.Add && l.NewNo == 2 && l.OldNo == 0) &&
+                d.Lines.Exists(l => l.Kind == DiffLineKind.Context && l.OldNo == 1 && l.NewNo == 1));
+            Check("DiffParser: 路径提取与 hunk 索引", d.OldPath == "t.txt" && d.NewPath == "t.txt" &&
+                d.HunkIndexes.Count == 1 && d.Lines[d.HunkIndexes[0]].Kind == DiffLineKind.Hunk);
+            Check("DiffParser: No newline 标记", d.Lines.Exists(l => l.Kind == DiffLineKind.NoNewline));
+
+            string binary = "diff --git a/x.bin b/x.bin\nindex 111..222 100644\nBinary files a/x.bin and b/x.bin differ\n";
+            DiffDocument bd = DiffParser.Parse(binary);
+            Check("DiffParser: 二进制占位", bd.IsBinary && bd.Lines.Exists(l =>
+                l.Text.Contains("Binary files")), "IsBinary=" + bd.IsBinary);
+
+            DiffDocument empty = DiffParser.Parse(string.Empty);
+            Check("DiffParser: 空输入安全", empty.Lines.Count == 0 && !empty.IsBinary);
+
+            // 左右对比配对模型：hunk 内删除块/新增块按序配对，多余一侧落 OnlyA/OnlyB
+            List<DiffPair> pairs = DiffParser.BuildPairs(d);
+            Check("BuildPairs: 修改行配对", pairs.Exists(p => p.Kind == DiffPairKind.Modified &&
+                p.OldNo == 2 && p.NewNo == 2 && p.OldText == "old2" && p.NewText == "new2"));
+            Check("BuildPairs: 未配对删除 → 仅A", pairs.Exists(p => p.Kind == DiffPairKind.OnlyA &&
+                p.OldNo == 4 && p.OldText == "old4") &&
+                !pairs.Exists(p => p.Kind == DiffPairKind.OnlyB));
+            Check("BuildPairs: 上下文两栏同行", pairs.Exists(p => p.Kind == DiffPairKind.Context &&
+                p.OldNo == 1 && p.NewNo == 1 && p.OldText == "keep1" && p.NewText == "keep1"));
+            Check("BuildPairs: 全宽行传递", pairs.Exists(p => p.Kind == DiffPairKind.Meta) &&
+                pairs.Exists(p => p.Kind == DiffPairKind.Hunk) &&
+                pairs.Exists(p => p.Kind == DiffPairKind.NoNewline));
+            Check("BuildPairs: 原始 diff 头被过滤（仅剩 new file mode）",
+                pairs.FindAll(p => p.Kind == DiffPairKind.Meta).Count == 1 &&
+                pairs.Exists(p => p.Kind == DiffPairKind.Meta && p.OldText == "new file mode 100644"));
+            Check("BuildPairs: 行数 = 1说明+hunk+2上下文+1改+1仅A+1无换行符", pairs.Count == 7,
+                "count=" + pairs.Count);
+
+            List<DiffPair> emptyPairs = DiffParser.BuildPairs(empty);
+            Check("BuildPairs: 空文档安全", emptyPairs.Count == 0);
+            Check("BuildPairs: null 安全", DiffParser.BuildPairs(null).Count == 0);
+
+            // 实仓库：sample 仓库 file1 A/B 互比（A: f1 final on A / B: f1 added by B + f1 final on B）
+            string tempRoot = Path.Combine(Path.GetTempPath(), "gdi-m2-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempRoot);
+            try
+            {
+                string repo = Path.Combine(tempRoot, "sample-repo");
+                BuildSampleRepo(repo);
+                CancellationToken ct = CancellationToken.None;
+
+                DiffDocument f1 = CompareService.LoadFileDiff(repo, "branchA", "branchB", "file1.txt", ct);
+                Check("LoadFileDiff: file1 A/B 互比 +2 −1", !f1.IsBinary && f1.Added == 2 && f1.Deleted == 1,
+                    "+" + f1.Added + " -" + f1.Deleted + " 行数 " + f1.Lines.Count);
+                Check("LoadFileDiff: 增删行号与内容", f1.Lines.Exists(l => l.Kind == DiffLineKind.Del && l.OldNo == 4 && l.Text == "f1 final on A") &&
+                    f1.Lines.Exists(l => l.Kind == DiffLineKind.Add && l.NewNo == 4 && l.Text == "f1 added by B") &&
+                    f1.Lines.Exists(l => l.Kind == DiffLineKind.Add && l.NewNo == 5 && l.Text == "f1 final on B"));
+
+                // 实仓差异的配对：1 删 + 2 增 → 1 个 Modified + 1 个 OnlyB
+                List<DiffPair> f1Pairs = DiffParser.BuildPairs(f1);
+                Check("BuildPairs: 实仓 file1 配对", f1Pairs.Exists(p => p.Kind == DiffPairKind.Modified &&
+                    p.OldNo == 4 && p.NewNo == 4 && p.OldText == "f1 final on A" && p.NewText == "f1 added by B") &&
+                    f1Pairs.Exists(p => p.Kind == DiffPairKind.OnlyB && p.NewNo == 5 && p.NewText == "f1 final on B"));
+
+                DiffDocument bin = CompareService.LoadFileDiff(repo, "branchA", "branchB", "binary.bin", ct);
+                Check("LoadFileDiff: 二进制文件占位", bin.IsBinary, "IsBinary=" + bin.IsBinary);
+
+                DiffDocument zh = CompareService.LoadFileDiff(repo, "branchA", "branchB", "中文 目录/含空格 文件.txt", ct);
+                Check("LoadFileDiff: 中文空格路径与 B 侧新增行", !zh.IsBinary && zh.Added == 1 && zh.Deleted == 0,
+                    "+" + zh.Added + " -" + zh.Deleted);
+            }
+            finally
+            {
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
         }
 
         private static bool HasPath(CompareResult r, string path)
