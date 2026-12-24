@@ -46,6 +46,7 @@
     <Compile Include="SelfTest.cs" />
     <Compile Include="Core\DiffParser.cs" />
     <Compile Include="Core\GitArgs.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Core\GitRunner.cs" />
     <Compile Include="Core\Models.cs" />
     <Compile Include="Core\CompareService.cs" />
