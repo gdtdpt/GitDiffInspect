@@ -65,6 +65,20 @@ namespace GitDiffInspect.Ui
         private int _markerWidth;
         private int _gutterWidth;
 
+        /// <summary>字符宽度缓存：同一字体下字符宽度固定，避免折行时逐字符重复调 GDI 测量。</summary>
+        private readonly Dictionary<char, int> _charWidthCache = new Dictionary<char, int>();
+
+        private int CharWidth(char c)
+        {
+            int w;
+            if (!_charWidthCache.TryGetValue(c, out w))
+            {
+                w = TextRenderer.MeasureText(c.ToString(), MonoFont, Size.Empty, TextFormatFlags.NoPadding).Width;
+                _charWidthCache[c] = w;
+            }
+            return w;
+        }
+
         // 左右对比模式专有度量
         private readonly int _captionHeight = UiTheme.ControlHeight;
         private readonly int _dividerWidth = 1;
@@ -390,15 +404,14 @@ namespace GitDiffInspect.Ui
             return TextRenderer.MeasureText(text, MonoFont, Size.Empty, TextFormatFlags.NoPadding).Width;
         }
 
-        /// <summary>从 pos 起，量出还能塞进 width 的最大字符数（贪心，逐字符累加宽度）。</summary>
+        /// <summary>从 pos 起，量出还能塞进 width 的最大字符数（贪心，用缓存宽度累加）。</summary>
         private int CountFitting(string text, int pos, int width)
         {
             int w = 0;
             int i = pos;
             while (i < text.Length)
             {
-                int cw = TextRenderer.MeasureText(text.Substring(i, 1), MonoFont, Size.Empty,
-                    TextFormatFlags.NoPadding).Width;
+                int cw = CharWidth(text[i]);
                 if (w + cw > width && i > pos) break;
                 w += cw;
                 i++;

@@ -30,6 +30,7 @@ namespace GitDiffInspect
             TestRepositoryValidation();
             TestM1Features();
             TestM2Diff();
+            TestM3Edge();
 
             Log.AppendLine();
             Log.AppendLine(string.Format("结果：通过 {0}，失败 {1}", _passed, _failed));
@@ -334,6 +335,104 @@ namespace GitDiffInspect
             {
                 try { Directory.Delete(tempRoot, true); } catch { }
             }
+        }
+
+        private static void TestM3Edge()
+        {
+            // 纯解析：A 侧删除文件（B 侧 /dev/null）→ 全部 OnlyA，B 栏空
+            string deleted =
+                "diff --git a/gone.txt b/gone.txt\n" +
+                "deleted file mode 100644\n" +
+                "index 111..000\n" +
+                "--- a/gone.txt\n" +
+                "+++ /dev/null\n" +
+                "@@ -1,2 +0,0 @@\n" +
+                "-g1\n" +
+                "-g2\n";
+            DiffDocument dd = DiffParser.Parse(deleted);
+            Check("M3 解析: A 侧删除文件计数", dd.Deleted == 2 && dd.Added == 0 && !dd.IsBinary,
+                "-" + dd.Deleted + " +" + dd.Added);
+            List<DiffPair> dp = DiffParser.BuildPairs(dd);
+            Check("M3 配对: A 侧删除 → 仅A×2 且 B 栏空",
+                dp.FindAll(p => p.Kind == DiffPairKind.OnlyA).Count == 2 &&
+                dp.Exists(p => p.Kind == DiffPairKind.OnlyA && p.OldNo == 1 && p.OldText == "g1") &&
+                dp.Exists(p => p.Kind == DiffPairKind.OnlyA && p.OldNo == 2 && p.OldText == "g2") &&
+                dp.Exists(p => p.Kind == DiffPairKind.Meta && p.OldText == "deleted file mode 100644") &&
+                !dp.Exists(p => p.Kind == DiffPairKind.OnlyB) &&
+                !dp.Exists(p => p.Kind == DiffPairKind.Modified));
+
+            // 纯解析：仅权限变化（无 @@、无内容行）→ 不崩、无内容配对
+            string modeOnly =
+                "diff --git a/s.sh b/s.sh\n" +
+                "old mode 100644\n" +
+                "new mode 100755\n";
+            DiffDocument md = DiffParser.Parse(modeOnly);
+            List<DiffPair> mp = DiffParser.BuildPairs(md);
+            Check("M3 解析: 仅 mode change 无内容行",
+                md.Added == 0 && md.Deleted == 0 && md.HunkIndexes.Count == 0);
+            Check("M3 配对: 仅 mode change → 仅语义说明行",
+                mp.Count == 2 && mp.TrueForAll(p => p.Kind == DiffPairKind.Meta));
+
+            // 实仓：只读性（V9）——跑遍核心只读功能，仓库 status 与 refs 必须无变化
+            string tempRoot = Path.Combine(Path.GetTempPath(), "gdi-m3-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempRoot);
+            try
+            {
+                string repo = Path.Combine(tempRoot, "sample-repo");
+                BuildSampleRepo(repo);
+                CancellationToken ct = CancellationToken.None;
+                string before = SnapshotRepoState(repo);
+
+                CompareService.LoadBranches(repo, ct);
+                List<CommitItem> commits = CompareService.LoadCommits(repo, "branchA", "branchB", ct);
+                CommitItem x = FindBySubject(commits, "O:");
+                CompareService.GenerateFileList(repo, "branchA", "branchB", x.FullHash, AliceAuthor(), ct, null);
+                CompareService.LoadFileDiff(repo, "branchA", "branchB", "file1.txt", ct);
+                CompareService.LoadFileDiff(repo, "branchA", "branchB", "binary.bin", ct);
+                CompareService.LoadFileDiff(repo, "branchA", "branchB", "中文 目录/含空格 文件.txt", ct);
+
+                string after = SnapshotRepoState(repo);
+                Check("M3 只读性: status 与 refs 无变化（V9）", before == after,
+                    "快照 " + before.Length + " 字符");
+                Check("M3: 提交列表含合并标记", commits.Exists(c => c.IsMerge), "commits=" + commits.Count);
+            }
+            finally
+            {
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
+
+            // 性能门禁：2 万行大 diff 的解析与配对必须在时限内（无 UI 依赖）
+            var big = new StringBuilder();
+            big.Append("diff --git a/big.txt b/big.txt\n--- a/big.txt\n+++ b/big.txt\n");
+            for (int n = 0; n < 20; n++)
+            {
+                big.Append("@@ -").Append(n * 1000 + 1).Append(",1000 +").Append(n * 1000 + 1).Append(",1000 @@\n");
+                for (int k = 0; k < 500; k++) big.Append(" ctx ").Append(n).Append('-').Append(k).Append('\n');
+                big.Append("-old ").Append(n).Append('\n');
+                big.Append("+new ").Append(n).Append('\n');
+                for (int k = 0; k < 498; k++) big.Append(" ctx2 ").Append(n).Append('-').Append(k).Append('\n');
+            }
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            DiffDocument bigDoc = DiffParser.Parse(big.ToString());
+            List<DiffPair> bigPairs = DiffParser.BuildPairs(bigDoc);
+            sw.Stop();
+            Check("M3 性能: 2 万行 diff 解析+配对 < 2000ms", sw.ElapsedMilliseconds < 2000,
+                sw.ElapsedMilliseconds + "ms，行=" + bigDoc.Lines.Count + "，配对=" + bigPairs.Count);
+            Check("M3 性能: 大 diff 增删计数正确",
+                bigDoc.Added == 20 && bigDoc.Deleted == 20 &&
+                bigPairs.FindAll(p => p.Kind == DiffPairKind.Modified).Count == 20);
+        }
+
+        /// <summary>仓库只读性快照：status --porcelain + 全部 ref 的哈希与名称。</summary>
+        private static string SnapshotRepoState(string repo)
+        {
+            var sb = new StringBuilder();
+            sb.Append(GitRunner.Run(repo, "status --porcelain").StandardOutput ?? "");
+            sb.Append('|');
+            sb.Append(GitRunner.Run(repo, "for-each-ref").StandardOutput ?? "");
+            sb.Append('|');
+            sb.Append(GitRunner.Run(repo, "stash list").StandardOutput ?? "");
+            return sb.ToString();
         }
 
         private static bool HasPath(CompareResult r, string path)

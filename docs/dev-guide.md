@@ -167,8 +167,8 @@ GitDiffInspect\
 |---|---|---|
 | M0 | 主窗体骨架、`GitArgs` / `GitRunner`、仓库校验、git 探测、项目文件与构建脚本 | 已完成 |
 | M1 | 分支/作者/基准提交加载、X 选择对话框与确认条、作者改动文件并集与状态标记 | 已完成 |
-| M2 | `DiffParser`、自绘 `DiffPanel`、文件清单双击联动、搜索与差异跳转、统一/左右对比双模式（`SegmentedControl` 切换、配对模型 `BuildPairs`、A/B 列头、共享横向滚动） | **原型已完成，待真机验收**（统一视图：testdata\m2-diff-search-v2.png；左右对比：testdata\m2-split-view-v2.png、testdata\m2-split-search.png） |
-| M3 | 异步取消、边界情况、中文/空格/二进制/单侧缺失回归、`--selftest` + UI 冒烟验收 | 待开始 |
+| M2 | `DiffParser`、自绘 `DiffPanel`、文件清单双击联动、搜索与差异跳转、统一/左右对比双模式（`SegmentedControl` 切换、配对模型 `BuildPairs`、A/B 列头、共享横向滚动） | 已完成 |
+| M3 | 边界回归（A 侧删除文件配对、仅 mode change 空内容安全）、只读性断言（V9：status/refs/stash 快照比对）、大 diff 解析性能门禁（2 万行 < 2s）、`DiffPanel` 字符宽度缓存（折行测宽免重复 GDI 调用）、单侧缺失与二进制文件左右模式冒烟截图 | 已完成 |
 | M4（可选） | 最近使用仓库、窗口尺寸/列宽持久化、按差异类型筛选 | 未排期 |
 
 每个里程碑完成后立即更新本表状态，并走 §4 三步验证。
