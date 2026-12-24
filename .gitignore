@@ -6,3 +6,4 @@ obj/
 testdata/
 selftest-result.txt
 .workbuddy/
+dist/
