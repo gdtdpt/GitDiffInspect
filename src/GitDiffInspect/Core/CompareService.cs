@@ -54,7 +54,7 @@ namespace GitDiffInspect.Core
 
         public static List<CommitItem> LoadCommits(string repo, string a, string b, CancellationToken ct)
         {
-            string args = "log --date=short --format=%H%x1f%h%x1f%ad%x1f%an%x1f%ae%x1f%s%x1f%P -n 500 "
+            string args = "log --date=short --format=%H%x1f%h%x1f%ad%x1f%an%x1f%ae%x1f%s%x1f%P "
                 + Q(a) + " " + Q(b);
             GitResult r = RunChecked(repo, args, ct);
             List<CommitItem> commits = ParseCommitLog(r.StandardOutput);

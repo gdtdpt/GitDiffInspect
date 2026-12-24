@@ -32,6 +32,7 @@ namespace GitDiffInspect
             TestM2Diff();
             TestM3Edge();
             TestM4Settings();
+            TestM5Fixes();
 
             Log.AppendLine();
             Log.AppendLine(string.Format("结果：通过 {0}，失败 {1}", _passed, _failed));
@@ -527,6 +528,69 @@ namespace GitDiffInspect
                     return r.Files[i];
             }
             return null;
+        }
+
+        /// <summary>M5 修复回归：提交列表无 500 条截断（fast-import 快速造 520 个提交验证全量加载）。</summary>
+        private static void TestM5Fixes()
+        {
+            string tempRoot = Path.Combine(Path.GetTempPath(), "gdi-m5-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempRoot);
+            try
+            {
+                string repo = Path.Combine(tempRoot, "sample-repo");
+                BuildSampleRepo(repo);
+
+                // fast-import 往 branchA 追加 520 个空提交（秒级），绕开逐个 git commit 的开销；
+                // 先 reset 锚定原 tip，否则首个 commit 无父会成为独立 root 链而被拒（non-fast-forward）
+                var sb = new StringBuilder();
+                sb.Append("reset refs/heads/branchA\nfrom branchA^0\n");
+                long ts = 1735000000;
+                for (int i = 1; i <= 520; i++)
+                {
+                    string subject = "fill " + i.ToString("D4");
+                    sb.Append("commit refs/heads/branchA\n");
+                    sb.Append("author Alice <alice@example.com> ").Append(ts + i).Append(" +0800\n");
+                    sb.Append("committer Alice <alice@example.com> ").Append(ts + i).Append(" +0800\n");
+                    sb.Append("data ").Append(Encoding.UTF8.GetByteCount(subject)).Append('\n')
+                      .Append(subject).Append('\n');
+                }
+                string streamFile = Path.Combine(tempRoot, "fast-import.txt");
+                File.WriteAllText(streamFile, sb.ToString(), new UTF8Encoding(false));
+
+                string gitExe = GitRunner.GitPath;
+                if (string.IsNullOrEmpty(gitExe)) gitExe = GitRunner.FindGitExecutable();
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = gitExe,
+                    Arguments = "-C \"" + repo + "\" fast-import --quiet",
+                    RedirectStandardInput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using (System.Diagnostics.Process p = System.Diagnostics.Process.Start(psi))
+                {
+                    using (FileStream fs = File.OpenRead(streamFile))
+                        fs.CopyTo(p.StandardInput.BaseStream);
+                    p.StandardInput.Close();
+                    if (!p.WaitForExit(30000))
+                        throw new InvalidOperationException("fast-import 超时");
+                    if (p.ExitCode != 0)
+                        throw new InvalidOperationException("fast-import 失败：" + p.StandardError.ReadToEnd().Trim());
+                }
+
+                List<CommitItem> commits = CompareService.LoadCommits(repo, "branchA", "branchB", CancellationToken.None);
+                string countText = GitRunner.Run(repo, "rev-list --count branchA branchB").StandardOutput ?? "0";
+                int expected;
+                int.TryParse(countText.Trim(), out expected);
+                Check("M5: 提交列表加载全量（无 500 条截断）",
+                    commits.Count == expected && commits.Count > 500,
+                    "加载 " + commits.Count + "，rev-list 全量 " + expected);
+            }
+            finally
+            {
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
         }
 
         private static void BuildSampleRepo(string repo)

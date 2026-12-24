@@ -13,7 +13,8 @@ namespace GitDiffInspect.Ui
     {
         private readonly DiffPanel _panel = new DiffPanel();
         private readonly SegmentedControl _seg = new SegmentedControl("统一视图", "左右对比");
-        private readonly Label _pathLabel = UiTheme.CreateStatusLabel();
+        /// <summary>文件路径用只读无边框 TextBox：可鼠标划选、Ctrl+C 复制（Label 不支持选中）。</summary>
+        private readonly TextBox _pathBox = new TextBox();
         private readonly Label _statLabel = new Label();
         private readonly RoundedTextBox _searchBox = UiTheme.CreateTextBox();
         private readonly Label _matchLabel = UiTheme.CreateStatusLabel();
@@ -70,7 +71,7 @@ namespace GitDiffInspect.Ui
                 int matchW = UiTheme.Scale(90);
                 int statW = UiTheme.Scale(110);
                 int pathW = Math.Max(60, w - statW - UiTheme.Space);
-                _pathLabel.SetBounds(0, row1Y, pathW, UiTheme.ControlHeight);
+                _pathBox.SetBounds(0, row1Y, pathW, UiTheme.ControlHeight);
                 _statLabel.SetBounds(pathW + UiTheme.Space, row1Y, statW, UiTheme.ControlHeight);
                 int x = 0;
                 _prevHunkBtn.Location = new Point(x, row2Y);
@@ -87,9 +88,15 @@ namespace GitDiffInspect.Ui
                 x += _nextBtn.Width + UiTheme.SpaceXs;
                 _matchLabel.SetBounds(x, row2Y, matchW, UiTheme.ControlHeight);
             };
-            _pathLabel.Text = path;
-            _pathLabel.AutoSize = false;
-            _pathLabel.AutoEllipsis = true;
+            _pathBox.ReadOnly = true;
+            _pathBox.BorderStyle = BorderStyle.None;
+            _pathBox.BackColor = UiTheme.HeaderBg;
+            _pathBox.ForeColor = UiTheme.Text;
+            _pathBox.Font = UiTheme.FontBody;
+            _pathBox.ShortcutsEnabled = true;
+            _pathBox.Margin = new Padding(0);
+            _pathBox.TextAlign = HorizontalAlignment.Left;
+            _pathBox.Text = path;
             _statLabel.Text = "+" + doc.Added + " −" + doc.Deleted;
             _statLabel.AutoSize = false;
             _statLabel.ForeColor = UiTheme.TextSecondary;
@@ -107,7 +114,7 @@ namespace GitDiffInspect.Ui
             _panel.SetDocument(doc);
 
             // 子控件必须实际加入信息条，否则不会被显示
-            top.Controls.Add(_pathLabel);
+            top.Controls.Add(_pathBox);
             top.Controls.Add(_statLabel);
             top.Controls.Add(_prevHunkBtn);
             top.Controls.Add(_nextHunkBtn);

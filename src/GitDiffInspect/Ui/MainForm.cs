@@ -227,6 +227,7 @@ namespace GitDiffInspect.Ui
             xConfirmPanel.MinimumSize = new Size(0, UiTheme.Scale(8) * 2 + UiTheme.LabelRowHeight * 2);
             xConfirmPanel.Margin = new Padding(0, UiTheme.FormGap, 0, 0);
             xConfirmPanel.Padding = new Padding(UiTheme.Scale(15), UiTheme.Scale(8), UiTheme.Scale(15), UiTheme.Scale(8));
+            xConfirmPanel.Resize += delegate { UpdateConfirmHeight(); };
             xConfirmLabel.Dock = DockStyle.Fill;
             xConfirmLabel.AutoSize = false;
             xConfirmLabel.AutoEllipsis = false;
@@ -440,6 +441,18 @@ namespace GitDiffInspect.Ui
                 : UiTheme.Border;
             xConfirmLabel.Text = text;
             xConfirmLabel.ForeColor = fore;
+            UpdateConfirmHeight();
+        }
+
+        /// <summary>确认条高度按文本实测自适应：长说明换多行时面板随之加高，文字不再被裁一半。</summary>
+        private void UpdateConfirmHeight()
+        {
+            int availW = xConfirmPanel.ClientSize.Width - xConfirmPanel.Padding.Horizontal;
+            if (availW <= 0) return;
+            Size ts = TextRenderer.MeasureText(xConfirmLabel.Text, xConfirmLabel.Font,
+                new Size(availW, int.MaxValue), TextFormatFlags.WordBreak);
+            int need = ts.Height + xConfirmPanel.Padding.Vertical + UiTheme.Scale(2);
+            xConfirmPanel.Height = Math.Max(UiTheme.Scale(8) * 2 + UiTheme.LabelRowHeight, need);
         }
 
         private void OnRepoChanged()
